@@ -1,0 +1,29 @@
+name: NuriOpps daily scan
+
+on:
+  schedule:
+    # 05:00 UTC = 07:00 CAT (Harare). On Mondays this also sends the weekly briefing.
+    - cron: '0 5 * * *'
+  workflow_dispatch:
+    inputs:
+      briefing:
+        description: 'Also send the weekly briefing now'
+        type: boolean
+        default: false
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Trigger daily scan
+        env:
+          APP_URL: ${{ secrets.NURIOPPS_APP_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          BRIEFING: ${{ inputs.briefing && '?briefing=1' || '' }}
+        run: |
+          set -euo pipefail
+          curl --fail-with-body --silent --show-error \
+            --max-time 540 \
+            -X POST "$APP_URL/api/cron/daily-scan$BRIEFING" \
+            -H "Authorization: Bearer $CRON_SECRET"

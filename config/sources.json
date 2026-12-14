@@ -1,0 +1,14 @@
+{
+  "_help": "Sites NuriOpps reads on every scan, before generic web search. Edit this file in Notepad, save, and the next scan uses it. type: 'page' = read this one page. 'listing' = open the page and follow its links (optional 'pathIncludes' keeps only links containing that text). 'feed' = an RSS/Atom address (many WordPress sites have one at /feed/). 'maxItems' = most candidates to take from that source (default 6). Items are ranked by how well their titles match your profile, so a broad site only contributes its best matches.",
+  "sources": [
+    { "name": "Deep Learning Indaba 2027", "type": "listing", "url": "https://deeplearningindaba.com/2027/", "pathIncludes": "/2027/", "maxItems": 8 },
+    { "name": "Deep Learning Indaba: call for papers", "type": "page", "url": "https://deeplearningindaba.com/2027/call-for-papers/" },
+    { "name": "AI4D Africa calls", "type": "listing", "url": "https://www.ai4d.ai/calls", "pathIncludes": "/calls/" },
+    { "name": "beVisioneers fellowship (Mercedes-Benz)", "type": "page", "url": "https://www.opportunitiesforafricans.com/mercedes-benz-bevisioneers-fellowship-program-2027/" },
+    { "name": "Opportunities For Africans (feed)", "type": "feed", "url": "https://www.opportunitiesforafricans.com/feed/", "maxItems": 8 },
+    { "name": "Opportunity Desk (feed)", "type": "feed", "url": "https://opportunitydesk.org/feed/", "maxItems": 8 },
+    { "name": "Opportunity Desk latest", "type": "listing", "url": "https://opportunitydesk.org/latest-posts/", "maxItems": 6 },
+    { "name": "Zindi competitions", "type": "listing", "url": "https://zindi.africa/competitions", "pathIncludes": "/competitions/", "maxItems": 6 },
+    { "name": "Devpost hackathons", "type": "listing", "url": "https://devpost.com/hackathons", "maxItems": 6 }
+  ]
+}
