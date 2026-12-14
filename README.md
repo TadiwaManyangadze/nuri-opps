@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 # NuriOpps: Opportunity Command Center
 
 Finds hackathons, free certifications and research fellowships every morning, scores them against your
@@ -183,3 +184,6 @@ Open any opportunity and choose **Start prep room** (or use the **Prep room** pa
 
 
 > **Privacy note:** Google may use free-tier Gemini API data to improve its products. Your CV and profile text are sent to the AI. If that matters to you, use a paid key or the Vercel AI Gateway with billing.
+=======
+# nuri-opps
+>>>>>>> e76e10d9df53809076403208766faff97405c7a1
