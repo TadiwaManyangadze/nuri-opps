@@ -184,4 +184,3 @@ Open any opportunity and choose **Start prep room** (or use the **Prep room** pa
 
 
 > **Privacy note:** Google may use free-tier Gemini API data to improve its products. Your CV and profile text are sent to the AI. If that matters to you, use a paid key or the Vercel AI Gateway with billing.
-=======
