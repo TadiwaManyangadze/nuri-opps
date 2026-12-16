@@ -7,12 +7,13 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import {
-  addTask, coverage, isOverdue, LINK_KEYS, LINK_LABELS, linkError, mergeResearch, missingRoles, nextTask, prepSchema,
+  addTask, coverage, isOverdue, reviewBlocker, reviewIsStale, LINK_KEYS, LINK_LABELS, linkError, mergeResearch, missingRoles, nextTask, prepSchema,
   readiness, regeneratePlan, ROLE_SUGGESTIONS, type Prep, type PrepResearch,
 } from '@/lib/prep'
 import type { Opportunity } from '@/lib/types'
 import { cn } from '@/lib/utils'
 import { CategoryBadge, Countdown } from './primitives'
+import { ReviewResult, useIdeaReview, useWinners, WinnersResult } from './prep-insights'
 
 type OnUpdate = (id: string, patch: { prep: Prep }) => Promise<void>
 
@@ -201,6 +202,9 @@ function RoomBody({
   const [newDue, setNewDue] = useState('')
   const [newTask, setNewTask] = useState('')
   const now = Date.now()
+  const winnersRun = useWinners(opp.id, change)
+  const reviewRun = useIdeaReview(opp.id, prep, change)
+  const blocker = reviewBlocker(prep)
 
   const ready = useMemo(() => readiness(prep), [prep])
   const cov = useMemo(() => coverage(prep), [prep])
@@ -445,12 +449,51 @@ function RoomBody({
         </div>
       </Section>
 
+      {/* past winners */}
+      <Section
+        id="winners-h"
+        title="Past winners"
+        hint="Learn from what won before. We search the web, read the best pages, and list only winners a page actually names."
+        action={
+          <Button variant="outline" size="sm" onClick={winnersRun.run} disabled={winnersRun.loading}>
+            {winnersRun.loading ? <Loader2 className="size-3.5 animate-spin" aria-hidden="true" /> : <Sparkles className="size-3.5" aria-hidden="true" />}
+            {winnersRun.loading ? 'Searching…' : prep.winners ? 'Search again' : 'Find past winners'}
+          </Button>
+        }
+      >
+        {winnersRun.loading && <p className="text-sm text-muted-foreground">Searching and reading pages. This can take up to 30 seconds.</p>}
+        {winnersRun.error && (
+          <p role="alert" className="text-sm text-destructive">
+            {winnersRun.error}
+          </p>
+        )}
+        {prep.winners ? (
+          <WinnersResult winners={prep.winners} />
+        ) : (
+          !winnersRun.loading && <p className="text-sm text-muted-foreground">Works best for events that run every year. New or one-off events usually have none.</p>
+        )}
+      </Section>
+
       {/* idea */}
       <Section id="idea-h" title="Your idea" hint="Two or three sentences: who it helps, what it does, and why it works.">
         <label htmlFor="idea" className="sr-only">
           Your idea
         </label>
         <Textarea id="idea" rows={4} maxLength={2000} value={prep.idea} onChange={(e) => change((p) => ({ ...p, idea: e.target.value }))} placeholder="An offline-first crop disease detector that works on cheap phones, for smallholder farmers who cannot reach an extension officer." />
+        <div className="flex flex-wrap items-center gap-3">
+          <Button variant="outline" size="sm" onClick={reviewRun.run} disabled={reviewRun.loading || Boolean(blocker)}>
+            {reviewRun.loading ? <Loader2 className="size-3.5 animate-spin" aria-hidden="true" /> : <Sparkles className="size-3.5" aria-hidden="true" />}
+            {reviewRun.loading ? 'Reviewing…' : prep.review ? (reviewIsStale(prep) ? 'Review the updated idea' : 'Review again') : 'Review my idea against the criteria'}
+          </Button>
+          {blocker && <p className="text-xs text-muted-foreground">{blocker}</p>}
+          {!blocker && prep.winners && prep.winners.items.length > 0 && <p className="text-xs text-muted-foreground">The review will also compare your idea with past winners.</p>}
+        </div>
+        {reviewRun.error && (
+          <p role="alert" className="text-sm text-destructive">
+            {reviewRun.error}
+          </p>
+        )}
+        <ReviewResult prep={prep} change={change} />
         {cov.weakest.length > 0 && (
           <p className="text-sm text-foreground" role="status">
             <span className="font-medium">Weakest against the criteria:</span> {cov.weakest.map((c) => `${c.text} (${c.score}/5)`).join(', ')}. Strengthen these in your demo, or pick a track that rewards what you are best at.

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import {
+  rankWinnerCandidates, applyAiScores, eventNameOf, groundWinners, normalizeReview, reviewBlocker, reviewIsStale, winnerQueries, winnersSummary,
   addTask, buildPlan, coverage, emptyPrep, isOverdue, linkError, mergeResearch, missingRoles, nextTask, prepSchema, prepSummary,
   readiness, regeneratePlan, toDay, type Prep,
 } from '../lib/prep'
@@ -180,4 +181,133 @@ test('prepSummary gives the Copilot the idea, weak spots, team gaps and the next
   assert.match(s, /Roles not covered: .*Design/)
   assert.match(s, /Lock your team \(due 2026-12-20\)/)
   assert.ok(s.length <= 3000)
+})
+
+
+/* -------------------------------------------------------------- idea review + past winners */
+
+test('eventNameOf strips years, call-to-action wording and subtitles', () => {
+  assert.equal(eventNameOf('Deep Learning Indaba 2027: Call for Papers'), 'Deep Learning Indaba')
+  assert.equal(eventNameOf('Google Cloud Gemini Hackathon'), 'Google Cloud Gemini Hackathon')
+  assert.equal(eventNameOf('Mercedes-Benz beVisioneers Fellowship Program 2027 for young innovators (Fully Funded)'), 'Mercedes-Benz beVisioneers Fellowship Program')
+  assert.equal(eventNameOf('Zindi Jenga AI Challenge 2026/27 - Applications open'), 'Zindi Jenga AI Challenge')
+  assert.equal(eventNameOf('2027'), '2027', 'never returns an empty search')
+})
+
+test('winnerQueries asks for last year, not the current one', () => {
+  const q = winnerQueries('Deep Learning Indaba 2027: Call for Papers', Date.parse('2026-12-12T00:00:00Z'))
+  assert.equal(q.length, 3)
+  assert.ok(q.every((x) => x.startsWith('Deep Learning Indaba')))
+  assert.ok(q.some((x) => x.includes('2025')), 'previous-edition year')
+})
+
+const critPrep: Prep = { ...emptyPrep(), idea: 'An offline-first crop disease detector that works on cheap phones for farmers.', criteria: [
+  { id: 'k1', text: 'Innovation', score: 4 }, { id: 'k2', text: 'Impact', score: 0 }, { id: 'k3', text: 'Feasibility', score: 0 },
+] }
+
+test('normalizeReview clamps scores, ignores unknown criteria, and scores each criterion once', () => {
+  const r = normalizeReview({
+    criteria: [
+      { index: 0, score: 9, why: 'w'.repeat(900), improve: 'i' },
+      { index: 0, score: 1, why: 'duplicate', improve: '' },
+      { index: 1, score: 0, why: 'low', improve: 'add numbers' },
+      { index: 7, score: 3, why: 'no such criterion', improve: '' },
+    ],
+    strengths: ['a', ' ', 'b'], risks: Array.from({ length: 12 }, (_, i) => `risk ${i}`), scope: 's', demo: 'd', judge_questions: ['q'],
+  }, critPrep, NOW)
+  assert.deepEqual(r.items.map((i) => [i.criterion_id, i.score]), [['k1', 5], ['k2', 1]])
+  assert.equal(r.items[0].why.length, 400)
+  assert.deepEqual(r.strengths, ['a', 'b'])
+  assert.equal(r.risks.length, 6)
+  assert.equal(r.for_idea, critPrep.idea)
+  assert.ok(prepSchema.safeParse({ ...critPrep, review: r }).success, 'what we store passes validation')
+})
+
+test('a review goes stale when the idea changes, and applying it never overwrites your ratings', () => {
+  const review = normalizeReview({ criteria: [{ index: 0, score: 2, why: '', improve: '' }, { index: 1, score: 3, why: '', improve: '' }], strengths: [], risks: [], scope: '', demo: '', judge_questions: [] }, critPrep, NOW)
+  const withReview: Prep = { ...critPrep, review }
+  assert.equal(reviewIsStale(withReview), false)
+  assert.equal(reviewIsStale({ ...withReview, idea: withReview.idea + ' Now with SMS alerts.' }), true)
+  assert.equal(reviewIsStale(critPrep), false, 'no review, nothing to be stale')
+  const applied = applyAiScores(withReview)
+  assert.equal(applied.criteria[0].score, 4, 'your own 4 is kept, not replaced by the AI 2')
+  assert.equal(applied.criteria[1].score, 3, 'unrated criterion takes the AI score')
+  assert.equal(applied.criteria[2].score, 0, 'no AI score for it, stays unrated')
+})
+
+test('reviewBlocker says what is missing before a review is possible', () => {
+  assert.match(reviewBlocker({ idea: 'x'.repeat(60), criteria: [] })!, /criteria first/)
+  assert.match(reviewBlocker({ idea: 'short', criteria: critPrep.criteria })!, /Write your idea/)
+  assert.equal(reviewBlocker(critPrep), null)
+})
+
+const pages = [{ title: 'Indaba 2025 winners', url: 'https://indaba.test/winners' }, { title: 'Blog recap', url: 'https://blog.test/recap' }, { title: 'Unused page', url: 'https://unused.test' }]
+const raw = {
+  found: true, edition: '2025',
+  winners: [
+    { source: 1, project: 'CropScan', team: 'Team A', track: 'Agritech', prize: '1st', what_it_does: 'Offline leaf disease detector.', why_it_won: 'Worked without internet on a cheap phone.' },
+    { source: 2, project: 'Mama Voice', team: null, track: 'Health', prize: null, what_it_does: 'Voice assistant in Shona for clinics.', why_it_won: null },
+    { source: 9, project: 'Ghost Project', team: null, track: null, prize: null, what_it_does: 'Points at a page that does not exist.', why_it_won: null },
+    { source: 1, project: 'cropscan', team: null, track: null, prize: null, what_it_does: 'Duplicate of the first.', why_it_won: null },
+    { source: 1, project: 'Empty', team: null, track: null, prize: null, what_it_does: '   ', why_it_won: null },
+  ],
+  patterns: [
+    { text: 'Winners worked offline or on low-end phones', supported_by: [1, 2] },
+    { text: 'Backed by one winner only', supported_by: [1] },
+    { text: 'Leans on a winner that was dropped', supported_by: [1, 3] },
+    { text: 'Same winner counted twice', supported_by: [2, 2] },
+  ],
+}
+
+test('groundWinners keeps only winners traceable to a page we read', () => {
+  const w = groundWinners(raw, pages, NOW)
+  assert.deepEqual(w.items.map((i) => i.project), ['CropScan', 'Mama Voice'])
+  assert.equal(w.items[0].url, 'https://indaba.test/winners')
+  assert.equal(w.items[1].why_it_won, null, 'we never invent a reason')
+  assert.deepEqual(w.sources.map((s) => s.url), ['https://indaba.test/winners', 'https://blog.test/recap'], 'unused pages are not listed as sources')
+  assert.equal(w.note, null)
+  assert.ok(prepSchema.safeParse({ ...critPrep, winners: w }).success)
+})
+
+test('a pattern needs two different winners behind it, after bad winners are dropped', () => {
+  const w = groundWinners(raw, pages, NOW)
+  assert.deepEqual(w.patterns, [{ text: 'Winners worked offline or on low-end phones', count: 2 }])
+})
+
+test('no winners found gives an honest note instead of an empty or invented list', () => {
+  const w = groundWinners({ found: false, edition: null, winners: [], patterns: [] }, pages, NOW)
+  assert.equal(w.items.length, 0)
+  assert.match(w.note!, /No winners/)
+  assert.ok(prepSchema.safeParse({ ...critPrep, winners: w }).success)
+})
+
+test('rooms saved before these features still validate; bad winner links do not', () => {
+  const old: any = { ...emptyPrep() }
+  delete old.review; delete old.winners
+  assert.ok(prepSchema.safeParse(old).success)
+  const bad = groundWinners(raw, pages, NOW)
+  assert.equal(prepSchema.safeParse({ ...critPrep, winners: { ...bad, items: [{ ...bad.items[0], url: 'javascript:alert(1)' }] } }).success, false)
+})
+
+test('winnersSummary feeds the review: includes winners and patterns, and is empty when there are none', () => {
+  const w = groundWinners(raw, pages, NOW)
+  const s = winnersSummary(w)
+  assert.match(s, /CropScan \[Agritech\]/)
+  assert.match(s, /worked offline or on low-end phones/i)
+  assert.equal(winnersSummary(null), '')
+  assert.equal(winnersSummary(groundWinners({ found: false, edition: null, winners: [], patterns: [] }, pages, NOW)), '')
+})
+
+
+test('rankWinnerCandidates puts winner pages first, drops duplicates and pages with no signal', () => {
+  const results = [
+    { title: 'Home | Indaba', link: 'https://indaba.test/', snippet: 'Welcome to the Deep Learning Indaba' },
+    { title: 'Indaba 2025 winners announced', link: 'https://indaba.test/winners?utm_source=x', snippet: '' },
+    { title: 'Project showcase', link: 'https://devpost.test/gallery', snippet: 'finalists and projects' },
+    { title: 'Indaba 2025 winners announced', link: 'https://www.indaba.test/winners', snippet: '' },
+    { title: 'Cookie policy', link: 'https://indaba.test/cookies', snippet: '' },
+  ]
+  const top = rankWinnerCandidates(results, 5)
+  assert.deepEqual(top.map((r) => r.link), ['https://indaba.test/winners?utm_source=x', 'https://devpost.test/gallery'])
+  assert.equal(rankWinnerCandidates(results, 1).length, 1)
 })

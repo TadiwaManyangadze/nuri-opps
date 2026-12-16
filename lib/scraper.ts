@@ -48,12 +48,12 @@ function pickProvider(): Provider | null {
   return null
 }
 
-async function searchOne(provider: Provider, q: string): Promise<RawResult[]> {
+async function searchOne(provider: Provider, q: string, recent = true): Promise<RawResult[]> {
   if (provider.name === 'serper') {
     const res = await fetch('https://google.serper.dev/search', {
       method: 'POST',
       headers: { 'X-API-KEY': provider.key, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ q, tbs: 'qdr:w', num: 8 }),
+      body: JSON.stringify({ q, ...(recent ? { tbs: 'qdr:w' } : {}), num: 8 }),
       signal: AbortSignal.timeout(15_000),
     })
     if (!res.ok) throw new Error(`Serper ${res.status}`)
@@ -72,6 +72,13 @@ async function searchOne(provider: Provider, q: string): Promise<RawResult[]> {
   if (!res.ok) throw new Error(`Tavily ${res.status}`)
   const data = (await res.json()) as { results?: { title: string; url: string; content?: string }[] }
   return (data.results ?? []).map((r) => ({ title: r.title, link: r.url, snippet: r.content ?? '' }))
+}
+
+/** One web search with no date filter (for research such as past winners). Throws if no search key is set. */
+export async function searchWeb(q: string): Promise<RawResult[]> {
+  const provider = pickProvider()
+  if (!provider) throw new Error('No search key configured. Add SERPER_API_KEY or TAVILY_API_KEY to .env.local (or your Vercel env vars).')
+  return searchOne(provider, q, false)
 }
 
 export async function searchOpportunities(): Promise<SearchOutcome> {

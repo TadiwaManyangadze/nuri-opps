@@ -1,4 +1,3 @@
-
 # NuriOpps: Opportunity Command Center
 
 Finds hackathons, free certifications and research fellowships every morning, scores them against your
@@ -137,6 +136,8 @@ Open any opportunity and choose **Start prep room** (or use the **Prep room** pa
 - **Plan:** steps are spread from today to the deadline, with a buffer before the final step. Hackathons, certifications and research calls each get their own plan, and a deadline under 36 hours gets a short one. **Rebuild schedule** re-plans the remaining steps from today and keeps finished steps and your own tasks.
 - **Judging criteria and rules:** *Read from the official page* asks the AI to pull out only what the page states. Pages that load their content with JavaScript, or that state nothing, return nothing; the room says so and you add them by hand. Always check against the official page. Rate how well your idea covers each criterion, and the room shows your weakest area.
 - **Team:** shows which roles nobody on your team covers yet, and (if your builder card is on) a link to share when recruiting.
+- **Past winners:** for events that repeat, *Find past winners* searches the web, reads the best pages and lists only winners a page names, each with a link to its source. It says *why* something won only when the page says so. A "pattern" is shown only when at least two different winners back it. New or one-off events usually have none, and the room tells you so. It needs a search key (Serper or Tavily) and the AI key.
+- **Idea review:** once you have written your idea and have criteria, *Review my idea against the criteria* gives a strict, fair second opinion: a 1 to 5 score and a concrete fix per criterion, strengths, risks, what to cut to finish in time, how to make the demo count, and questions judges may ask. If you have run Past winners, it compares your idea with them. It sits beside your own ratings and flags where you rate higher than the reviewer; *Fill my unrated criteria* never changes ratings you already gave. It goes out of date when you edit the idea. It is an opinion on your text, not a prediction of results.
 - **Readiness:** plan 50, idea 10, fit to criteria 15, team 15, submission pack 10 (out of 100). It is a checklist, not a prediction of winning.
 - The Apply Copilot knows what is in the room, so its advice is about *this* event.
 

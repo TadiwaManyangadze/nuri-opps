@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import type { Category } from '@/lib/types'
+import { canonicalizeUrl } from '@/lib/url'
 
 /* ----------------------------------------------------------------------------------------------
  * Prep room: a workspace for going after one opportunity. All logic here is pure so it can be
@@ -27,6 +28,48 @@ const httpUrl = z
   .string()
   .max(500)
   .refine((v) => v === '' || /^https?:\/\/\S+$/i.test(v), 'Use a full link starting with http:// or https://')
+
+const short = (n: number) => z.string().max(n)
+
+/** The AI's review of the idea against the criteria. `for_idea` is the idea text it reviewed, so we can tell when it is out of date. */
+const reviewSchemaStored = z
+  .object({
+    at: short(40),
+    for_idea: short(2000),
+    items: z.array(z.object({ criterion_id: short(40), score: z.number().int().min(1).max(5), why: short(400), improve: short(400) }).strict()).max(20),
+    strengths: z.array(short(400)).max(6),
+    risks: z.array(short(400)).max(6),
+    scope: short(800),
+    demo: short(800),
+    judge_questions: z.array(short(300)).max(6),
+  })
+  .strict()
+
+/** Winners of earlier editions, each with the page it came from. */
+const winnersSchemaStored = z
+  .object({
+    at: short(40),
+    edition: short(40).nullable(),
+    items: z
+      .array(
+        z
+          .object({
+            project: short(200),
+            team: short(200).nullable(),
+            track: short(200).nullable(),
+            prize: short(200).nullable(),
+            what_it_does: short(600),
+            why_it_won: short(600).nullable(),
+            url: z.string().max(600).regex(/^https?:\/\//i),
+          })
+          .strict(),
+      )
+      .max(10),
+    patterns: z.array(z.object({ text: short(400), count: z.number().int().min(2).max(20) }).strict()).max(6),
+    sources: z.array(z.object({ title: short(300), url: z.string().max(600).regex(/^https?:\/\//i) }).strict()).max(8),
+    note: short(300).nullable(),
+  })
+  .strict()
 
 export const prepSchema = z
   .object({
@@ -61,6 +104,8 @@ export const prepSchema = z
     links: z.object({ repo: httpUrl, demo: httpUrl, video: httpUrl, slides: httpUrl, submission: httpUrl }).strict(),
     notes: z.string().max(4000),
     researched_at: z.string().max(40).nullable(),
+    review: reviewSchemaStored.nullable().optional(),
+    winners: winnersSchemaStored.nullable().optional(),
   })
   .strict()
 
@@ -80,6 +125,8 @@ export function emptyPrep(): Prep {
     links: { repo: '', demo: '', video: '', slides: '', submission: '' },
     notes: '',
     researched_at: null,
+    review: null,
+    winners: null,
   }
 }
 
@@ -304,9 +351,183 @@ export function prepSummary(prep: Prep): string {
     prep.tracks.length > 0 && `Tracks: ${prep.tracks.join('; ')}`,
     prep.rules.length > 0 && `Rules and submission requirements:\n${prep.rules.map((r) => `- ${r}`).join('\n')}`,
     `Team: ${prep.team.length ? prep.team.map((m) => `${m.name} (${m.role || 'role not set'})`).join(', ') : 'nobody yet'}${gaps.length ? `. Roles not covered: ${gaps.join(', ')}` : ''}`,
+    prep.review && prep.review.risks.length > 0 && `Risks an AI reviewer flagged in their idea: ${prep.review.risks.join('; ')}`,
+    prep.winners && prep.winners.patterns.length > 0 && `What past winners had in common: ${prep.winners.patterns.map((p) => p.text).join('; ')}`,
     next && `Next step in their plan: ${next.title}${next.due ? ` (due ${next.due})` : ''}`,
   ]
     .filter(Boolean)
     .join('\n')
     .slice(0, 3000)
+}
+
+
+/* ---------------------------------------------------------------------------- idea review */
+
+export type IdeaReview = NonNullable<Prep['review']>
+export type Winners = NonNullable<Prep['winners']>
+
+/** The shape the AI returns, before we check it against your real criteria. */
+export type RawReview = {
+  criteria: { index: number; score: number; why: string; improve: string }[]
+  strengths: string[]
+  risks: string[]
+  scope: string
+  demo: string
+  judge_questions: string[]
+}
+
+const clip = (s: string, n: number) => s.trim().slice(0, n)
+const clipList = (list: string[], n: number, each: number) => list.map((x) => clip(x, each)).filter(Boolean).slice(0, n)
+
+/**
+ * Checks the AI's answer against your real criteria. Scores are clamped to 1-5, each criterion is
+ * scored at most once, and anything pointing at a criterion that does not exist is dropped.
+ */
+export function normalizeReview(raw: RawReview, prep: Pick<Prep, 'idea' | 'criteria'>, now: number): IdeaReview {
+  const seen = new Set<number>()
+  const items: IdeaReview['items'] = []
+  for (const c of raw.criteria) {
+    const target = prep.criteria[c.index]
+    if (!target || seen.has(c.index)) continue
+    seen.add(c.index)
+    items.push({
+      criterion_id: target.id,
+      score: Math.min(5, Math.max(1, Math.round(c.score))),
+      why: clip(c.why, 400),
+      improve: clip(c.improve, 400),
+    })
+  }
+  return {
+    at: new Date(now).toISOString(),
+    for_idea: prep.idea.slice(0, 2000),
+    items,
+    strengths: clipList(raw.strengths, 6, 400),
+    risks: clipList(raw.risks, 6, 400),
+    scope: clip(raw.scope, 800),
+    demo: clip(raw.demo, 800),
+    judge_questions: clipList(raw.judge_questions, 6, 300),
+  }
+}
+
+/** True once you have edited the idea since the review was written. */
+export const reviewIsStale = (prep: Pick<Prep, 'idea' | 'review'>) => Boolean(prep.review) && prep.review!.for_idea.trim() !== prep.idea.trim()
+
+/** Fills only the criteria you have not rated yet with the AI's scores. Your own ratings are never changed. */
+export function applyAiScores(prep: Prep): Prep {
+  if (!prep.review) return prep
+  const ai = new Map(prep.review.items.map((i) => [i.criterion_id, i.score]))
+  return { ...prep, criteria: prep.criteria.map((c) => (c.score === 0 && ai.has(c.id) ? { ...c, score: ai.get(c.id)! } : c)) }
+}
+
+/** What is needed before a review makes sense. */
+export function reviewBlocker(prep: Pick<Prep, 'idea' | 'criteria'>): string | null {
+  if (prep.criteria.length === 0) return 'Add the judging criteria first, so there is something to review against.'
+  if (prep.idea.trim().length < 40) return 'Write your idea first (a few sentences).'
+  return null
+}
+
+/* ------------------------------------------------------------------------- past winners */
+
+const CALL_WORDS = /\b(call for (applications?|papers|proposals|entries)|applications? (are )?(now )?open|apply now|registration (is )?open|now open|fully funded|edition)\b/gi
+
+/** "Deep Learning Indaba 2027: Call for Papers" becomes "Deep Learning Indaba". */
+export function eventNameOf(title: string): string {
+  let t = title.replace(/\([^)]*\)/g, ' ').replace(/\b20\d{2}(\s*[/-]\s*(20)?\d{2})?\b/g, ' ').replace(CALL_WORDS, ' ')
+  t = t.split(/\s[:|–—-]\s|:\s/)[0]
+  const forIdx = t.toLowerCase().indexOf(' for ')
+  if (forIdx > 0 && t.slice(0, forIdx).trim().split(/\s+/).length >= 3) t = t.slice(0, forIdx)
+  return t.replace(/\s+/g, ' ').trim() || title.trim()
+}
+
+export function winnerQueries(title: string, now: number): string[] {
+  const name = eventNameOf(title)
+  const year = new Date(now).getUTCFullYear()
+  return [`${name} winners`, `${name} ${year - 1} winners projects`, `${name} past winning projects showcase`]
+}
+
+export type WinnerPage = { title: string; url: string }
+export type RawWinners = {
+  found: boolean
+  edition: string | null
+  winners: { source: number; project: string; team: string | null; track: string | null; prize: string | null; what_it_does: string; why_it_won: string | null }[]
+  patterns: { text: string; supported_by: number[] }[]
+}
+
+/**
+ * Keeps only what can be traced to a page we actually read. A winner must point at a real source
+ * (numbered from 1), and a "pattern" must be backed by at least two different winners.
+ */
+export function groundWinners(raw: RawWinners, pages: WinnerPage[], now: number): Winners {
+  const items: Winners['items'] = []
+  const remap = new Map<number, number>() // position in the AI's list (1-based) -> position in ours (1-based)
+  const names = new Set<string>()
+  raw.winners.forEach((w, i) => {
+    const page = pages[w.source - 1]
+    const project = clip(w.project, 200)
+    const key = project.toLowerCase()
+    if (!page || !project || !w.what_it_does.trim() || names.has(key) || items.length >= 10) return
+    names.add(key)
+    items.push({
+      project,
+      team: w.team ? clip(w.team, 200) : null,
+      track: w.track ? clip(w.track, 200) : null,
+      prize: w.prize ? clip(w.prize, 200) : null,
+      what_it_does: clip(w.what_it_does, 600),
+      why_it_won: w.why_it_won?.trim() ? clip(w.why_it_won, 600) : null,
+      url: page.url,
+    })
+    remap.set(i + 1, items.length)
+  })
+
+  const patterns: Winners['patterns'] = []
+  for (const p of raw.patterns) {
+    const backers = new Set(p.supported_by.map((n) => remap.get(n)).filter((n): n is number => n !== undefined))
+    if (backers.size >= 2 && p.text.trim() && patterns.length < 6) patterns.push({ text: clip(p.text, 400), count: backers.size })
+  }
+
+  const usedUrls = new Set(items.map((i) => i.url))
+  return {
+    at: new Date(now).toISOString(),
+    edition: raw.edition ? clip(raw.edition, 40) : null,
+    items,
+    patterns,
+    sources: pages.filter((p) => usedUrls.has(p.url)).map((p) => ({ title: clip(p.title, 300), url: p.url })).slice(0, 8),
+    note: items.length === 0 ? 'No winners from earlier editions were named on the pages we could read.' : null,
+  }
+}
+
+/** A short note on past winners, to give the idea review something to compare against. */
+export function winnersSummary(w: Winners | null | undefined): string {
+  if (!w || w.items.length === 0) return ''
+  return [
+    `Past winners${w.edition ? ` (${w.edition})` : ''}:`,
+    ...w.items.slice(0, 5).map((i) => `- ${i.project}${i.track ? ` [${i.track}]` : ''}: ${i.what_it_does}${i.why_it_won ? ` (why: ${i.why_it_won})` : ''}`),
+    ...(w.patterns.length ? ['Seen across several winners:', ...w.patterns.map((p) => `- ${p.text}`)] : []),
+  ].join('\n').slice(0, 2500)
+}
+
+
+/** Orders search results by how likely they are to list winners; drops duplicates. */
+export function rankWinnerCandidates<T extends { title: string; link: string; snippet?: string }>(results: T[], limit: number): T[] {
+  const score = (r: T) => {
+    const t = `${r.title} ${r.snippet ?? ''} ${r.link}`.toLowerCase()
+    let s = 0
+    if (/\b(winners?|winning)\b/.test(t)) s += 3
+    if (/\b(showcase|gallery|finalists?|results|past|previous|hall of fame)\b/.test(t)) s += 2
+    if (/\b(projects?|prize|awarded)\b/.test(t)) s += 1
+    return s
+  }
+  const seen = new Set<string>()
+  return results
+    .map((r, i) => ({ r, i, s: score(r) }))
+    .filter(({ r }) => {
+      const key = canonicalizeUrl(r.link)
+      if (seen.has(key)) return false
+      seen.add(key)
+      return true
+    })
+    .filter(({ s }) => s > 0)
+    .sort((a, b) => b.s - a.s || a.i - b.i)
+    .slice(0, limit)
+    .map(({ r }) => r)
 }
