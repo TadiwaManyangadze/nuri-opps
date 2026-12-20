@@ -8,7 +8,7 @@
     "build": "next build",
     "start": "next start",
     "typecheck": "tsc --noEmit",
-    "test": "tsx tests/logic.test.ts && tsx tests/model.test.ts && tsx tests/contrast.test.ts && tsx tests/sources.test.ts && tsx tests/scan.test.ts && tsx tests/dedupe.test.ts && tsx tests/cv.test.ts && tsx tests/hints.test.ts && tsx tests/prep.test.ts",
+    "test": "tsx tests/logic.test.ts && tsx tests/model.test.ts && tsx tests/contrast.test.ts && tsx tests/sources.test.ts && tsx tests/scan.test.ts && tsx tests/dedupe.test.ts && tsx tests/cv.test.ts && tsx tests/hints.test.ts && tsx tests/prep.test.ts && tsx tests/reminders.test.ts && tsx tests/telegram.test.ts",
     "doctor": "node scripts/check-env.mjs"
   },
   "dependencies": {

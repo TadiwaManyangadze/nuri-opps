@@ -31,20 +31,30 @@ function usePrepDraft(opp: Opportunity, onUpdate: OnUpdate) {
   const latest = useRef(prep)
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const dirty = useRef(false)
+  const inflight = useRef(0)
+  // The parent hands us a new function on every render. Keep the latest in a ref so saving and the
+  // leave-the-room flush do not restart (or fire early) each time the list refreshes.
+  const onUpdateRef = useRef(onUpdate)
+  useEffect(() => {
+    onUpdateRef.current = onUpdate
+  })
 
   const save = useCallback(
     async (next: Prep) => {
       dirty.current = false
       if (!prepSchema.safeParse(next).success) return setState('invalid')
       setState('saving')
+      inflight.current += 1
       try {
-        await onUpdate(opp.id, { prep: next })
+        await onUpdateRef.current(opp.id, { prep: next })
         setState('saved')
       } catch {
         setState('error')
+      } finally {
+        inflight.current -= 1
       }
     },
-    [onUpdate, opp.id],
+    [opp.id],
   )
 
   const change = useCallback(
@@ -60,13 +70,25 @@ function usePrepDraft(opp: Opportunity, onUpdate: OnUpdate) {
     [save],
   )
 
+  // A step ticked off from Telegram arrives as new data. Adopt it only when you are not mid-edit and
+  // nothing is saving, so it can never overwrite what you are typing.
+  useEffect(() => {
+    const incoming = opp.prep
+    if (!incoming || dirty.current || inflight.current > 0) return
+    if (JSON.stringify(incoming) !== JSON.stringify(latest.current)) {
+      latest.current = incoming
+      setPrep(incoming)
+      setState('saved')
+    }
+  }, [opp.prep])
+
   // Leaving the room (or switching to another) must not lose the last edit.
   useEffect(
     () => () => {
       if (timer.current) clearTimeout(timer.current)
-      if (dirty.current && prepSchema.safeParse(latest.current).success) void onUpdate(opp.id, { prep: latest.current })
+      if (dirty.current && prepSchema.safeParse(latest.current).success) void onUpdateRef.current(opp.id, { prep: latest.current })
     },
-    [onUpdate, opp.id],
+    [opp.id],
   )
 
   return { prep, change, state }

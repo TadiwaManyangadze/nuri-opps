@@ -12,7 +12,8 @@ const fetcher = async (url: string) => {
 export function useOpportunities(fallbackData: Opportunity[]) {
   const swr = useSWR<Opportunity[]>('/api/opportunities', fetcher, {
     fallbackData,
-    revalidateOnFocus: false,
+    revalidateOnFocus: true, // picks up steps you ticked off from Telegram
+    focusThrottleInterval: 15_000,
   })
 
   async function update(id: string, patch: Partial<Pick<Opportunity, 'status' | 'saved' | 'checked_requirements' | 'tailored_pitch' | 'prep'>>) {

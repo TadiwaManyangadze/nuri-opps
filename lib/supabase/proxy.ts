@@ -32,7 +32,7 @@ export async function updateSession(request: NextRequest) {
   } = await supabase.auth.getUser()
 
   const path = request.nextUrl.pathname
-  const isPublic = path.startsWith('/auth') || path.startsWith('/api/cron') || path.startsWith('/u/')
+  const isPublic = path.startsWith('/auth') || path.startsWith('/api/cron') || path === '/api/telegram/webhook' || path.startsWith('/u/')
 
   if (!user && !isPublic && !path.startsWith('/api')) {
     const url = request.nextUrl.clone()

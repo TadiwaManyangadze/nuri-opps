@@ -106,6 +106,32 @@ function ProfileForm({
     setTimeout(() => setCopied(false), 1800)
   }
 
+  const [busy, setBusy] = useState<'connect' | 'digest' | null>(null)
+
+  /** Runs one of the Telegram helper actions and shows its result in the same place as other messages. */
+  async function telegramAction(kind: 'connect' | 'digest') {
+    setBusy(kind)
+    setMessage(null)
+    try {
+      const res = await fetch(kind === 'connect' ? '/api/telegram/connect' : '/api/telegram/prep-digest', { method: 'POST' })
+      const body = await res.json()
+      if (!res.ok) throw new Error(body.error ?? 'That did not work')
+      setMessage({
+        tone: 'ok',
+        text:
+          kind === 'connect'
+            ? 'Action buttons are on. Prep messages in Telegram now have Done and +1 day buttons.'
+            : body.sent === 0
+              ? 'Sent. You have no prep steps yet, so there was nothing to list.'
+              : `Sent your prep digest with ${body.sent} step${body.sent === 1 ? '' : 's'}${body.buttons ? ' and action buttons' : '. Turn on action buttons to tick steps off from Telegram'}.`,
+      })
+    } catch (err) {
+      setMessage({ tone: 'error', text: err instanceof Error ? err.message : 'That did not work' })
+    } finally {
+      setBusy(null)
+    }
+  }
+
   async function sendTest() {
     setTesting(true)
     setMessage(null)
@@ -254,10 +280,23 @@ function ProfileForm({
                 className="font-mono"
               />
             </Field>
-            <Button type="button" variant="outline" onClick={sendTest} disabled={testing}>
-              {testing ? <Loader2 className="size-4 animate-spin" /> : <Send className="size-4" />}
-              Send test alert
-            </Button>
+            <div className="flex flex-wrap gap-2">
+              <Button type="button" variant="outline" onClick={sendTest} disabled={testing}>
+                {testing ? <Loader2 className="size-4 animate-spin" /> : <Send className="size-4" />}
+                Send test alert
+              </Button>
+              <Button type="button" variant="outline" onClick={() => telegramAction('digest')} disabled={busy !== null}>
+                {busy === 'digest' && <Loader2 className="size-4 animate-spin" />}
+                Send today&rsquo;s prep digest
+              </Button>
+              <Button type="button" variant="outline" onClick={() => telegramAction('connect')} disabled={busy !== null}>
+                {busy === 'connect' && <Loader2 className="size-4 animate-spin" />}
+                Turn on action buttons
+              </Button>
+            </div>
+            <p className="text-xs text-muted-foreground">
+              Every morning, steps due today or overdue arrive in Telegram. Action buttons let you tick a step off or move it a day from the chat. Turn them on once, from your live address (not localhost). Save your chat ID first.
+            </p>
           </div>
         )}
         <div className="flex items-center justify-between gap-4">

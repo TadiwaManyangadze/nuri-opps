@@ -1,5 +1,5 @@
 import { timingSafeEqual } from 'node:crypto'
-import { sendDeadlineReminders, sendWeeklyBriefing } from '@/lib/reminders'
+import { sendDeadlineReminders, sendPrepDigest, sendWeeklyBriefing } from '@/lib/reminders'
 import { runScan } from '@/lib/scan'
 import { PROFILE_COLUMNS } from '@/lib/session'
 import { createAdminClient } from '@/lib/supabase/admin'
@@ -31,7 +31,7 @@ async function handle(request: Request) {
   const { data: profiles, error } = await supabase.from('profiles').select(PROFILE_COLUMNS)
   if (error) return Response.json({ error: 'Could not load profiles' }, { status: 500 })
 
-  const summary: { user: string; added?: number; reminded?: number; briefed?: number; error?: string }[] = []
+  const summary: { user: string; added?: number; reminded?: number; prepped?: number; briefed?: number; error?: string }[] = []
   for (const profile of (profiles ?? []) as Profile[]) {
     const entry: (typeof summary)[number] = { user: profile.id }
     try {
@@ -44,6 +44,11 @@ async function handle(request: Request) {
       entry.reminded = await sendDeadlineReminders(supabase, profile)
     } catch (e) {
       console.error('[nuriopps] reminders failed', e)
+    }
+    try {
+      entry.prepped = (await sendPrepDigest(supabase, profile)).sent
+    } catch (e) {
+      console.error('[nuriopps] prep digest failed', e)
     }
     if (sendBriefing) {
       try {

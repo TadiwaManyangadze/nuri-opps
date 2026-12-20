@@ -141,6 +141,20 @@ Open any opportunity and choose **Start prep room** (or use the **Prep room** pa
 - **Readiness:** plan 50, idea 10, fit to criteria 15, team 15, submission pack 10 (out of 100). It is a checklist, not a prediction of winning.
 - The Apply Copilot knows what is in the room, so its advice is about *this* event.
 
+## Telegram prep reminders
+
+Every morning (in the same 07:00 run as the daily scan) you get **one** Telegram message if any prep steps are due today or overdue. It groups them by opportunity, shows how long until each closes and how ready you are, and puts **✓ Done** and **+1 day** buttons under each step. Tapping a button updates your Prep Room, even with your laptop off. If nothing is due, you get nothing.
+
+Set it up once, **from your live Vercel address** (Telegram only talks to https addresses):
+
+1. Make sure `TELEGRAM_BOT_TOKEN` is set in Vercel, then in the app open your name → **My profile**, turn on Telegram, add your chat ID, and press Save.
+2. Press **Turn on action buttons**. This points Telegram at your app. You can press it again any time.
+3. Press **Send today's prep digest** to see exactly what the morning message looks like. It always sends something, so you can test even when nothing is due.
+
+How it stays safe: Telegram must present a secret that only your app and Telegram know (derived from `CRON_SECRET`, so there is no new variable). A tap only works from the chat linked to your account, only on your own rooms, and only changes the one step it names. If you tap the same button twice, the second tap is harmless.
+
+Limits: if you edit the same room in the browser at the very moment you tap on your phone, the later save wins. A step ticked from Telegram shows up in an open room when you return to the tab. If the action buttons are not turned on, the message still arrives, without buttons.
+
 ## How the new features work (and their limits)
 
 - **Weekly briefing**: `priority = 50% urgency (next 14 days) + 40% fit + 10% already-shortlisted/saved`. Rolling deadlines rank below anything closing soon. Logic: `lib/briefing.ts`.

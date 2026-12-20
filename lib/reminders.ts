@@ -2,7 +2,9 @@ import 'server-only'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { rankWeek } from '@/lib/briefing'
 import { OPPORTUNITY_COLUMNS } from '@/lib/session'
-import { formatBriefing, formatReminder, isTelegramConfigured, sendTelegramMessage } from '@/lib/telegram'
+import { prepSchema } from '@/lib/prep'
+import { digestKeyboard, digestTasks, formatPrepDigest, type RoomRef } from '@/lib/prep-reminders'
+import { formatBriefing, formatReminder, isTelegramConfigured, isWebhookConnected, sendTelegramMessage } from '@/lib/telegram'
 import type { Opportunity, Profile } from '@/lib/types'
 
 const WINDOW_HOURS = 72
@@ -88,4 +90,39 @@ export async function sendWeeklyBriefing(supabase: SupabaseClient, profile: Prof
     console.error('[nuriopps] briefing send failed', e)
     return 0
   }
+}
+
+/**
+ * Morning message: prep steps due today or overdue, with Done / +1 day buttons.
+ * Sends nothing when nothing is due (unless `force`, used by the "send it now" test button).
+ * Returns how many steps were listed.
+ */
+export async function sendPrepDigest(supabase: SupabaseClient, profile: Profile, { force = false }: { force?: boolean } = {}) {
+  if (!profile.telegram_enabled || !profile.telegram_chat_id || !isTelegramConfigured()) return { sent: 0, buttons: false }
+
+  const { data, error } = await supabase
+    .from('opportunities')
+    .select('id, title, deadline, prep, status, source')
+    .eq('user_id', profile.id)
+    .not('prep', 'is', null)
+    .not('status', 'in', '(submitted,won)')
+    .neq('source', 'sample')
+    .limit(100)
+  if (error || !data) return { sent: 0, buttons: false }
+
+  const rooms: RoomRef[] = []
+  for (const row of data) {
+    const prep = prepSchema.safeParse(row.prep)
+    if (prep.success) rooms.push({ id: row.id, title: row.title, deadline: row.deadline, prep: prep.data })
+  }
+
+  const now = Date.now()
+  const digest = digestTasks(rooms, now, { force })
+  if (digest.mode === 'none' && !force) return { sent: 0, buttons: false }
+
+  // Buttons only work once Telegram has been pointed at the webhook; otherwise tapping would do nothing.
+  const buttons = (await isWebhookConnected()) ? digestKeyboard(digest) : null
+  const note = !buttons && digest.mode !== 'none' ? '\n\n<i>Turn on action buttons in My profile to tick steps off from here.</i>' : ''
+  await sendTelegramMessage(profile.telegram_chat_id, formatPrepDigest(digest, now) + note, buttons)
+  return { sent: digest.groups.reduce((n, g) => n + g.tasks.length, 0), buttons: Boolean(buttons) }
 }
