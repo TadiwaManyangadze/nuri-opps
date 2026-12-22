@@ -531,3 +531,20 @@ export function rankWinnerCandidates<T extends { title: string; link: string; sn
     .slice(0, limit)
     .map(({ r }) => r)
 }
+
+
+/** Tidies what the AI pulled out of a page or of pasted text: trimmed, clipped, and with sane team sizes. */
+export function cleanResearch(r: {
+  criteria: string[]; tracks: string[]; rules: string[]; team_min: number | null; team_max: number | null
+}): PrepResearch {
+  const list = (items: string[], max: number, each: number) =>
+    items.map((x) => x.trim().slice(0, each)).filter(Boolean).slice(0, max)
+  const size = (n: number | null) => (n !== null && Number.isInteger(n) && n >= 1 && n <= 50 ? n : null)
+  let team_min = size(r.team_min)
+  let team_max = size(r.team_max)
+  if (team_min !== null && team_max !== null && team_min > team_max) [team_min, team_max] = [null, null] // contradictory: trust neither
+  return { criteria: list(r.criteria, 12, 300), tracks: list(r.tracks, 10, 200), rules: list(r.rules, 12, 400), team_min, team_max }
+}
+
+export const PASTE_MIN = 30
+export const PASTE_MAX = 40_000

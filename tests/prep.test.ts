@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import {
-  rankWinnerCandidates, applyAiScores, eventNameOf, groundWinners, normalizeReview, reviewBlocker, reviewIsStale, winnerQueries, winnersSummary,
+  cleanResearch, rankWinnerCandidates, applyAiScores, eventNameOf, groundWinners, normalizeReview, reviewBlocker, reviewIsStale, winnerQueries, winnersSummary,
   addTask, buildPlan, coverage, emptyPrep, isOverdue, linkError, mergeResearch, missingRoles, nextTask, prepSchema, prepSummary,
   readiness, regeneratePlan, toDay, type Prep,
 } from '../lib/prep'
@@ -310,4 +310,25 @@ test('rankWinnerCandidates puts winner pages first, drops duplicates and pages w
   const top = rankWinnerCandidates(results, 5)
   assert.deepEqual(top.map((r) => r.link), ['https://indaba.test/winners?utm_source=x', 'https://devpost.test/gallery'])
   assert.equal(rankWinnerCandidates(results, 1).length, 1)
+})
+
+
+test('cleanResearch trims, clips, drops blanks, caps list sizes and rejects silly team sizes', () => {
+  const c = cleanResearch({
+    criteria: ['  Impact (40%)  ', '', '   ', 'x'.repeat(500), ...Array.from({ length: 20 }, (_, i) => `c${i}`)],
+    tracks: ['Agritech', ' '], rules: ['r'.repeat(900)], team_min: 2, team_max: 4,
+  })
+  assert.equal(c.criteria[0], 'Impact (40%)')
+  assert.equal(c.criteria[1].length, 300)
+  assert.equal(c.criteria.length, 12)
+  assert.deepEqual(c.tracks, ['Agritech'])
+  assert.equal(c.rules[0].length, 400)
+  assert.deepEqual([c.team_min, c.team_max], [2, 4])
+  for (const [min, max] of [[0, 99], [-3, 2.5], [200, null]] as const) {
+    const bad = cleanResearch({ criteria: [], tracks: [], rules: [], team_min: min as number | null, team_max: max as number | null })
+    assert.ok(bad.team_min === null || bad.team_min >= 1)
+    assert.ok(bad.team_max === null || (bad.team_max >= 1 && bad.team_max <= 50))
+  }
+  const contradictory = cleanResearch({ criteria: [], tracks: [], rules: [], team_min: 6, team_max: 2 })
+  assert.deepEqual([contradictory.team_min, contradictory.team_max], [null, null], 'min above max: trust neither')
 })

@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { extractPrepInfo } from '@/lib/gemini'
+import { cleanResearch } from '@/lib/prep'
 import { fetchPageMarkdown } from '@/lib/scraper'
 import { getSessionContext, unauthorized } from '@/lib/session'
 
@@ -30,13 +31,7 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
 
   try {
     const r = await extractPrepInfo({ title: opp.title, pageMarkdown: page })
-    return Response.json({
-      criteria: r.criteria.map((c) => c.trim().slice(0, 300)).filter(Boolean),
-      tracks: r.tracks.map((t) => t.trim().slice(0, 200)).filter(Boolean),
-      rules: r.rules.map((t) => t.trim().slice(0, 400)).filter(Boolean),
-      team_min: r.team_min !== null && r.team_min >= 1 && r.team_min <= 50 ? r.team_min : null,
-      team_max: r.team_max !== null && r.team_max >= 1 && r.team_max <= 50 ? r.team_max : null,
-    })
+    return Response.json(cleanResearch(r))
   } catch (error) {
     console.error('[nuriopps] prep research failed', error)
     return Response.json({ error: 'The AI could not read that page right now. Try again in a minute.' }, { status: 502 })

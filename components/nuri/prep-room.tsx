@@ -7,7 +7,7 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import {
-  addTask, coverage, isOverdue, reviewBlocker, reviewIsStale, LINK_KEYS, LINK_LABELS, linkError, mergeResearch, missingRoles, nextTask, prepSchema,
+  addTask, coverage, isOverdue, PASTE_MAX, PASTE_MIN, reviewBlocker, reviewIsStale, LINK_KEYS, LINK_LABELS, linkError, mergeResearch, missingRoles, nextTask, prepSchema,
   readiness, regeneratePlan, ROLE_SUGGESTIONS, type Prep, type PrepResearch,
 } from '@/lib/prep'
 import type { Opportunity } from '@/lib/types'
@@ -220,6 +220,9 @@ function RoomBody({
   const { prep, change, state } = usePrepDraft(opp, onUpdate)
   const [researching, setResearching] = useState(false)
   const [researchNote, setResearchNote] = useState<string | null>(null)
+  const [showPaste, setShowPaste] = useState(false)
+  const [pasted, setPasted] = useState('')
+  const [pasting, setPasting] = useState(false)
   const [copied, setCopied] = useState(false)
   const [newDue, setNewDue] = useState('')
   const [newTask, setNewTask] = useState('')
@@ -242,18 +245,44 @@ function RoomBody({
       const res = await fetch(`/api/opportunities/${opp.id}/prep/research`, { method: 'POST' })
       const data = await res.json()
       if (!res.ok) throw new Error(data.error ?? 'Could not read the page')
-      const r = data as PrepResearch
-      const found = r.criteria.length + r.rules.length + r.tracks.length
-      change((p) => mergeResearch(p, r, Date.now()))
-      setResearchNote(
-        found === 0
-          ? 'The page does not state any criteria or rules. Open it yourself and add what matters.'
-          : `Added from the page: ${r.criteria.length} criteria, ${r.tracks.length} tracks, ${r.rules.length} rules. Check them against the official page.`,
-      )
+      applyResearch(data as PrepResearch, 'the page')
     } catch (e) {
-      setResearchNote(e instanceof Error ? e.message : 'Could not read the page')
+      // The page could not be read, so offer the next best thing straight away.
+      setResearchNote(`${e instanceof Error ? e.message : 'Could not read the page'} You can paste the rules below instead.`)
+      setShowPaste(true)
     } finally {
       setResearching(false)
+    }
+  }
+
+  function applyResearch(r: PrepResearch, source: string) {
+    const found = r.criteria.length + r.rules.length + r.tracks.length
+    change((p) => mergeResearch(p, r, Date.now()))
+    setResearchNote(
+      found === 0
+        ? `Nothing in ${source} states any criteria or rules. Check the official page and add what matters.`
+        : `Added from ${source}: ${r.criteria.length} criteria, ${r.tracks.length} tracks, ${r.rules.length} rules. Check them against the official page.`,
+    )
+  }
+
+  async function pasteRules() {
+    setPasting(true)
+    setResearchNote(null)
+    try {
+      const res = await fetch(`/api/opportunities/${opp.id}/prep/paste`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: pasted }),
+      })
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error ?? 'Could not read that text')
+      applyResearch(data as PrepResearch, 'what you pasted')
+      setPasted('')
+      setShowPaste(false)
+    } catch (e) {
+      setResearchNote(e instanceof Error ? e.message : 'Could not read that text')
+    } finally {
+      setPasting(false)
     }
   }
 
@@ -425,12 +454,41 @@ function RoomBody({
         title="Judging criteria and rules"
         hint="Winning teams build for how they will be judged. Rate how well your idea covers each criterion, honestly."
         action={
-          <Button variant="outline" size="sm" onClick={research} disabled={researching}>
-            {researching ? <Loader2 className="size-3.5 animate-spin" aria-hidden="true" /> : <Sparkles className="size-3.5" aria-hidden="true" />}
-            {researching ? 'Reading…' : prep.researched_at ? 'Read the page again' : 'Read from the official page'}
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="outline" size="sm" onClick={() => setShowPaste((v) => !v)} aria-expanded={showPaste}>
+              Paste the rules
+            </Button>
+            <Button variant="outline" size="sm" onClick={research} disabled={researching}>
+              {researching ? <Loader2 className="size-3.5 animate-spin" aria-hidden="true" /> : <Sparkles className="size-3.5" aria-hidden="true" />}
+              {researching ? 'Reading…' : prep.researched_at ? 'Read the page again' : 'Read from the official page'}
+            </Button>
+          </div>
         }
       >
+        {showPaste && (
+          <div className="flex flex-col gap-2 rounded-lg border border-border p-4">
+            <label htmlFor="paste-rules" className="text-sm font-medium text-foreground">
+              Paste the rules or judging criteria from the official page
+            </label>
+            <Textarea
+              id="paste-rules"
+              rows={7}
+              maxLength={PASTE_MAX}
+              value={pasted}
+              onChange={(e) => setPasted(e.target.value)}
+              placeholder="Open the official page, select the text about judging, rules, eligibility and team size, copy it, and paste it here."
+            />
+            <div className="flex flex-wrap items-center gap-3">
+              <Button size="sm" onClick={pasteRules} disabled={pasting || pasted.trim().length < PASTE_MIN}>
+                {pasting && <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />}
+                {pasting ? 'Reading…' : 'Extract criteria and rules'}
+              </Button>
+              <span className="text-xs text-muted-foreground">
+                {pasted.length.toLocaleString('en-US')} of {PASTE_MAX.toLocaleString('en-US')} characters. Only the criteria and rules it finds are saved, not your pasted text.
+              </span>
+            </div>
+          </div>
+        )}
         {researchNote && (
           <p role="status" className="rounded-md bg-secondary/60 px-3 py-2 text-sm text-foreground">
             {researchNote}
